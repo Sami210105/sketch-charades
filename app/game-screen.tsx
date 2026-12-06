@@ -1,118 +1,133 @@
+import { Button } from "@/components/Button";
 import { CanvasTools } from "@/components/CanvasTools";
-import { usePathname, useRouter } from "expo-router";
-import { useRef, useState } from "react";
-import { Text, TouchableOpacity, View } from "react-native";
+import SketchCanvas from "@/components/SketchCanvas";
+import { Tab } from "@/components/Tab";
+import { Stroke, useRoom } from "@/game/room";
+import { Redirect } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import { ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Signature, { SignatureViewRef } from "react-native-signature-canvas";
 
-type GameScreenProps = {
-  topic: string;
-  domain: string;
-};
+export default function GameScreen() {
+  const { room, error, offset, act } = useRoom();
+  const [color, setColor] = useState("#000000");
+  const [guess, setGuess] = useState("");
+  const [now, setNow] = useState(Date.now);
+  const [pendingStrokes, setPendingStrokes] = useState<{ turn: number; stroke: Stroke }[]>([]);
+  const queue = useRef(Promise.resolve());
+  const guessPending = useRef(false);
+  const turn = room?.turn;
+  const deadline = room?.deadline;
 
-export const colors = [
-  "#000000",
-  "#4ADE80",
-  "#FACC15",
-  "#38BDF8",
-  "#EF4444",
-  "#F97316",
-  "#EC4899",
-  "#1D4ED8",
-  "#8B5E3C",
-];
+  useEffect(() => {
+    if (!deadline) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(timer);
+  }, [deadline]);
 
-function Tab({
-  label,
-  route,
-  icon,
-}: {
-  label: string;
-  route: string;
-  icon: string;
-}) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const active = pathname === route;
+  useEffect(() => { setGuess(""); }, [turn]);
 
-  return (
-    <TouchableOpacity
-      onPress={() => router.push(route as any)}
-      className="items-center gap-y-1 px-4"
-    >
-      <Text style={{ fontSize: 20 }}>{icon}</Text>
-      <Text
-        className={`text-xs font-medium ${active ? "text-[#d59457]" : "text-[#888]"}`}
-      >
-        {label}
-      </Text>
-    </TouchableOpacity>
-  );
-}
+  if (!room) return <Redirect href="/" />;
+  if (room.phase === "lobby") return <Redirect href="/lobby" />;
+  if (room.phase === "finished") return <Redirect href="/score-screen" />;
 
-export default function GameScreen({ topic, domain }: GameScreenProps) {
-  const [color, setColor] = useState<string>("#EF4444");
-  const sigRef = useRef<SignatureViewRef>(null);
+  const drawer = room.players.find((player) => player.id === room.drawerId);
+  const isDrawer = room.playerId === room.drawerId;
+  const isHost = room.playerId === room.hostId;
+  const drawing = room.phase === "drawing";
+  const remaining = deadline ? Math.max(0, Math.ceil((deadline - now - offset) / 1000)) : 0;
+  const clock = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
+  const round = Math.floor(room.turn / room.players.length) + 1;
+  const winner = room.players.find((player) => player.id === room.winner);
+  const currentTurn = room.turn;
+
+  function append(stroke: Stroke) {
+    const item = { turn: currentTurn, stroke };
+    setPendingStrokes((current) => [...current, item]);
+    queue.current = queue.current.then(async () => {
+      await act({ action: "stroke", stroke, turn: currentTurn });
+      setPendingStrokes((current) => current.filter((entry) => entry !== item));
+    });
+  }
+
+  function edit(action: "undo" | "clear") {
+    queue.current = queue.current.then(async () => { await act({ action, turn: currentTurn }); });
+  }
+
+  async function submitGuess() {
+    if (guessPending.current || !guess.trim()) return;
+    const submitted = guess;
+    guessPending.current = true;
+    try {
+      if (await act({ action: "guess", guess: submitted, turn: currentTurn })) {
+        setGuess((value) => value === submitted ? "" : value);
+      }
+    } finally {
+      guessPending.current = false;
+    }
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-[#0F0F0F]">
-      <View className="flex-1 px-4 gap-y-4">
-        {/* Header */}
-        <View className="flex-row items-center justify-between w-full pt-2">
-          <View className="gap-y-1">
-            <Text className="text-white text-xl font-semibold">
-              Draw:{" "}
-              <Text className="text-[#d59457] font-semibold">
-                {topic ?? "Home Alone"}
-              </Text>
-            </Text>
-            <Text className="text-[#d59457] font-semibold text-lg">
-              {domain ?? "Bollywood"}
+      <ScrollView keyboardShouldPersistTaps="handled"
+        contentContainerClassName="grow items-center gap-3 px-4 py-3">
+        <View className="w-full max-w-xl flex-row justify-between items-center">
+          <View className="flex-1 pr-2">
+            <Text className="text-[#d59457] text-xl font-bold">Round {round} of {room.settings.rounds}</Text>
+            <Text className="text-[#f9edbe]">{drawer?.nickname} draws · {room.settings.domain}</Text>
+          </View>
+          {drawing && <Text accessibilityLabel={`${remaining} seconds left`} className="text-white font-bold text-xl">{clock}</Text>}
+        </View>
+        {drawing && isDrawer && <Text className="text-white text-center text-lg">Draw: {room.prompt}</Text>}
+        {!drawing && (
+          <View className="items-center">
+            <Text className="text-[#d59457] font-bold text-xl">{room.prompt}</Text>
+            <Text accessibilityLiveRegion="polite" className="text-white">
+              {winner ? `${winner.nickname} guessed it! +100 guesser · +50 drawer` : "Time’s up."}
             </Text>
           </View>
-          <Text className="text-white rounded-full bg-[#d59457] text-center px-4 py-2">
-            0:42
+        )}
+        <SketchCanvas key={currentTurn} strokes={[
+          ...room.strokes, ...pendingStrokes.filter((item) => item.turn === currentTurn).map((item) => item.stroke),
+        ]} color={color} enabled={drawing && isDrawer && remaining > 0} onStroke={append} />
+        {!!error && <Text accessibilityLiveRegion="polite" className="text-red-300 text-center">{error}</Text>}
+        {drawing && isDrawer && (
+          <>
+            <CanvasTools color={color} onChange={setColor} />
+            <View className="flex-row gap-5">
+              {(["undo", "clear"] as const).map((action) => (
+                <Text key={action} accessibilityRole="button" onPress={() => edit(action)}
+                  className="text-[#f9edbe] px-4 py-2 rounded-lg border border-[#664e39]">
+                  {action === "undo" ? "Undo" : "Clear"}
+                </Text>
+              ))}
+            </View>
+          </>
+        )}
+        {drawing && !isDrawer && (
+          <View className="w-full max-w-xl items-center">
+            <TextInput accessibilityLabel="Your guess" value={guess} onChangeText={setGuess}
+              onSubmitEditing={submitGuess} maxLength={80} placeholder="Guess the movie title"
+              placeholderTextColor="#695443" className="w-full bg-[#f9edbe] rounded-lg px-3 py-3 text-base" />
+            <Button title="Submit Guess" color="#d59457" onPress={submitGuess} disabled={!guess.trim() || !remaining} />
+          </View>
+        )}
+        {drawing && room.guesses.length > 0 && (
+          <Text className="text-white text-center" accessibilityLiveRegion="polite">
+            {room.guesses.slice(-3).map(({ playerId, text }, index) =>
+              `${index ? "\n" : ""}${room.players.find((player) => player.id === playerId)?.nickname}: ${text}`)}
           </Text>
-        </View>
-
-        {/* Canvas */}
-        <View className="flex-1">
-          <Signature
-            ref={sigRef}
-            onOK={(sig) => console.log(sig)}
-            penColor={color}
-            backgroundColor="white"
-            style={{ flex: 1 }}
-          />
-        </View>
-
-        {/* Color picker + Undo / Clear */}
-        <View className="gap-y-3">
-          <CanvasTools onChange={(color: string) => setColor(color)} />
-
-          <View className="flex-row gap-x-3">
-            <TouchableOpacity
-              onPress={() => sigRef.current?.undo()}
-              className="flex-1 flex-row items-center justify-center gap-x-2 bg-[#1e1e1e] border border-[#333] rounded-xl py-3"
-            >
-              <Text className="text-white text-sm font-medium">Undo</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => sigRef.current?.clearSignature()}
-              className="flex-1 flex-row items-center justify-center gap-x-2 bg-[#1e1e1e] border border-[#EF4444] rounded-xl py-3"
-            >
-              <Text className="text-[#EF4444] text-sm font-medium">Clear</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Bottom Tab Bar */}
-        <View className="flex-row justify-around py-3 border-t border-[#333]">
-          <Tab icon="🏠" label="Home" route="/index" />
-          <Tab icon="✏️" label="Sketch" route="/" />
-          <Tab icon="🏆" label="Score Board" route="/score-screen" />
-        </View>
+        )}
+        {!drawing && (isHost
+          ? <Button title={room.turn + 1 === room.totalTurns ? "Finish Match" : "Next Turn"}
+              color="#d59457" onPress={() => { void act({ action: "next", turn: currentTurn }); }} />
+          : <Text className="text-[#f9edbe] text-center">Waiting for the host to continue.</Text>)}
+      </ScrollView>
+      <View className="flex-row justify-around border-t border-[#44372b]">
+        <Tab icon="home-outline" label="Home" route="/" />
+        <Tab icon="pencil-outline" label="Sketch" route="/game-screen" />
+        <Tab icon="trophy-outline" label="Scores" route="/score-screen" />
       </View>
     </SafeAreaView>
   );

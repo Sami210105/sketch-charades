@@ -1,30 +1,19 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { Pressable, Text, View } from "react-native";
+import { Href, usePathname, useRouter } from "expo-router";
+import { Pressable, Text } from "react-native";
 
-type TabProps = {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  route: string;
-  color?: string;
-};
+type Props = { icon: keyof typeof Ionicons.glyphMap; label: string; route: Href };
 
-export const Tab = ({ icon, label, route, color = "#E9C46A" }: TabProps) => {
+export function Tab({ icon, label, route }: Props) {
   const router = useRouter();
+  const active = usePathname() === route;
+  const color = active ? "#d59457" : "#aaa";
 
   return (
-    <Pressable
-      onPress={() => router.push(route)}
-      className="items-center justify-center px-4 py-2"
-    >
-      {({ pressed }) => (
-        <View className={`items-center ${pressed ? "translate-y-1" : ""}`}>
-          <Ionicons name={icon} size={24} color={color} />
-          <Text className="text-xs mt-1 font-pixel" style={{ color }}>
-            {label}
-          </Text>
-        </View>
-      )}
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
+      className="items-center p-2" onPress={() => { if (!active) router.replace(route); }}>
+      <Ionicons name={icon} size={22} color={color} />
+      <Text style={{ color }}>{label}</Text>
     </Pressable>
   );
-};
+}

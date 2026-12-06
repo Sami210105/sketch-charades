@@ -4,11 +4,16 @@
   "version": "1.0.0",
   "scripts": {
     "start": "expo start",
-    "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web",
-    "lint": "expo lint"
+    "web": "vite --config web/vite.config.mjs",
+    "lint": "expo lint",
+    "server": "node server/index.cjs",
+    "typecheck": "tsc --noEmit && tsc -p web/tsconfig.json",
+    "web:build": "vite build --config web/vite.config.mjs",
+    "web:preview": "vite preview --config web/vite.config.mjs",
+    "web:expo": "expo start --web",
+    "serve": "node server/index.cjs --web"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
@@ -41,17 +46,19 @@
     "react-native-reanimated": "~4.1.1",
     "react-native-safe-area-context": "~5.6.0",
     "react-native-screens": "~4.16.0",
-    "react-native-signature-canvas": "^5.0.2",
+    "react-native-svg": "15.12.1",
     "react-native-web": "~0.21.0",
-    "react-native-webview": "13.15.0",
     "react-native-worklets": "0.5.1",
-    "tailwindcss": "^3.4.19"
+    "tailwindcss": "^3.4.19",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/react": "~19.1.0",
+    "@types/react-dom": "~19.1.0",
     "eslint": "^9.25.0",
     "eslint-config-expo": "~10.0.0",
-    "typescript": "~5.9.2"
+    "typescript": "~5.9.2",
+    "vite": "^6.4.6"
   },
   "private": true
 }

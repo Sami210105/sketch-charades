@@ -1,50 +1,52 @@
-# Welcome to your Expo app 👋
+# Sketch Charades
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Play a private Classic match with 2–10 people. The standalone web app uses React and Tailwind CSS. The Expo client supports Android, iOS and Expo web. All clients can use the same room server.
 
-## Get started
+## Run locally
 
-1. Install dependencies
+Install dependencies with Node.js 20.19 or newer.
 
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```sh
+npm ci
+npm run server
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+In another terminal, launch a client.
 
-## Learn more
+| Client | Command |
+| --- | --- |
+| React web | `npm run web` |
+| Expo Go | `npm start` |
+| Expo web | `npm run web:expo` |
 
-To learn more about developing your project with Expo, look at the following resources:
+Open the URL printed by Vite for React web, or scan the Expo QR code for Expo Go. Open two tabs or use separate devices to play a match. For LAN testing, run `npm run web -- --host` and share the Network URL with players on the same network. The room server listens on port 3001 by default.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Vite forwards room requests to http://127.0.0.1:3001. To change its upstream, set `ROOM_SERVER_ORIGIN` before starting Vite. Set `EXPO_PUBLIC_ROOM_SERVER` to override the room URL for Expo. Set `PORT` when starting the room server to change its listen port. An HTTPS-hosted client needs an HTTPS room server.
 
-## Join the community
+## Production web build
 
-Join our community of developers creating universal apps.
+Run `npm run web:build` and serve `dist/web`. To test the production output locally, run `npm run web:preview` while the room server is running. For hosting, forward HTTP `POST /room` and WebSocket `/live` from the website to the Node room server, or set `VITE_ROOM_SERVER` to a reachable room server URL before building. The Vite preview already forwards room requests.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Deploy a public playtest
+
+The Render Blueprint in `render.yaml` builds the web client and starts one Node service for the site and rooms. Push the project changes to GitHub, then create a Blueprint on Render using the repository. Share the resulting `.onrender.com` URL. Players just choose a nickname and avatar.
+
+To test the same configuration locally, run `npm run web:build` followed by `npm run serve`. It serves the site and the room API on port 3001, so stop any separate room server on that port first. The Render free plan can sleep when idle, and a server restart clears active rooms.
+
+## Classic rules
+
+1. The host chooses a movie category, player limit, draw time and round count, then shares the room code.
+2. Players pick Team A or B, or the host can shuffle them. The match starts once both teams have a player and everyone has a team.
+3. Every player draws once per round, alternating teams while both have players left to draw. Only the drawer sees the title during play. Everyone else can guess.
+4. The first correct guess earns 100 points for the guesser and 50 points for the drawer. A timeout awards no points. The host advances after each result.
+5. The final scoreboard adds individual points by team. Equal totals are a tie.
+
+The game pushes updates over WebSockets. Other players see each stroke when the drawer releases the pointer. After a connection interruption, the client reconnects and reloads the current sketch. The room server keeps matches in memory. Restarting it clears rooms, and reloading a client drops its current session. Run a single server instance per group. Hot Seat is outside the Classic flow.
+
+## Verify
+
+```sh
+npm run typecheck
+npm run lint
+npm run web:build
+```

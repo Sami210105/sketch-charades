@@ -1,0 +1,24 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-[#f7f2e8] text-[#241a15] antialiased;
+    background-image: radial-gradient(circle, #b889683b 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+
+  :focus-visible { @apply outline outline-2 outline-offset-4 outline-[#8e2f19]; }
+  input, select { @apply min-w-0 rounded-xl border border-[#c8ab94] bg-[#fffaf0] px-3 py-2.5; }
+}
+
+@layer components {
+  .panel { @apply rounded-3xl border-2 border-[#34251e] bg-[#fffaf0] shadow-[5px_5px_0_#34251e]; }
+  .action { @apply inline-flex min-h-11 items-center justify-center rounded-xl border-2 border-[#34251e] bg-[#f8c475] px-4 py-2 text-center text-sm font-extrabold shadow-[2px_2px_0_#34251e] transition-colors hover:bg-[#ffd893] disabled:cursor-not-allowed disabled:opacity-45; }
+  .secondary { @apply bg-[#fffaf0] hover:bg-[#f3e3cf]; }
+  .muted { @apply text-[#705344]; }
+  .field { @apply block space-y-1.5 text-sm font-bold; }
+  .field input, .field select { @apply block w-full font-normal; }
+  .eyebrow { @apply text-xs font-black uppercase tracking-[0.18em] text-[#8e2f19]; }
+}
