@@ -52,7 +52,7 @@ export default function Canvas({ strokes, color, enabled, onStroke }: {
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border-2 border-[#34251e] bg-white">
+    <div className="match-ink overflow-hidden rounded-2xl border-2 border-[#34251e] bg-white">
       <svg aria-label="Drawing canvas" role="img" viewBox="0 0 1000 1000"
         className={`block aspect-square w-full ${enabled ? "touch-none cursor-crosshair select-none" : ""}`}
         onPointerDown={start} onPointerMove={move} onPointerUp={(event) => finish(event, true)}

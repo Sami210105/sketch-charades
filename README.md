@@ -38,7 +38,7 @@ To test the same configuration locally, run `npm run web:build` followed by `npm
 1. The host chooses a movie category, player limit, draw time and round count, then shares the room code.
 2. Players pick Team A or B, or the host can shuffle them. The match starts once both teams have a player and everyone has a team.
 3. Every player draws once per round, alternating teams while both have players left to draw. Only the drawer sees the title during play. Everyone else can guess.
-4. The first correct guess earns 100 points for the guesser and 50 points for the drawer. A timeout awards no points. The host advances after each result.
+4. A close guess earns up to 10 points for one edit, or 5 points for two edits on longer titles. Improving a close guess earns only the difference. The first correct guess earns 40–80 points based on time remaining, and the drawer earns half. Running out of time awards no additional points. The host can advance manually or set a results timeout when creating the room.
 5. The final scoreboard adds individual points by team. Equal totals are a tie.
 
 The game pushes updates over WebSockets. Other players see each stroke when the drawer releases the pointer. After a connection interruption, the client reconnects and reloads the current sketch. The room server keeps matches in memory. Restarting it clears rooms, and reloading a client drops its current session. Run a single server instance per group. Hot Seat is outside the Classic flow.

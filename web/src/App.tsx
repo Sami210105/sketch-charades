@@ -15,6 +15,8 @@ export default function App() {
   const { room, error } = useRoom();
   const [view, setView] = useState<View>(validCode.test(initialCode) ? "join" : "home");
 
+  const inMatch = room?.phase === "drawing" || room?.phase === "results";
+
   function goHome() {
     if (window.location.search || window.location.pathname !== "/") {
       window.history.replaceState(null, "", "/");
@@ -23,15 +25,15 @@ export default function App() {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-4 py-4 sm:px-8 sm:py-7">
-      <header className="flex items-center justify-between gap-3 border-b-2 border-[#34251e] pb-4">
+    <div className={`mx-auto flex w-full max-w-6xl flex-col px-3 sm:px-6 ${inMatch ? "h-dvh overflow-hidden py-2 sm:py-3" : "min-h-dvh py-4 sm:py-7"}`}>
+      <header className={`flex shrink-0 items-center justify-between gap-3 border-b-2 border-[#34251e] ${inMatch ? "pb-1.5" : "pb-4"}`}>
         <div className="flex items-center gap-3 text-xl font-black tracking-tight">
           <span aria-hidden="true" className="rounded-lg border-2 border-[#34251e] bg-[#f8c475] px-2 leading-8 shadow-[2px_2px_0_#34251e]">✎</span>
           Sketch Charades
         </div>
         {room && <span className="rounded-lg border border-[#c8ab94] bg-[#fffaf0] px-2.5 py-1.5 font-mono text-xs font-bold sm:text-sm">Room {room.code}</span>}
       </header>
-      <main className="flex flex-1 flex-col justify-center py-8 sm:py-12">
+      <main className={`flex min-h-0 flex-1 flex-col ${inMatch ? "pt-2 sm:pt-3" : "justify-center py-8 sm:py-12"}`}>
         {room ? <Match onHome={goHome} /> : view === "home" ? (
           <section className="panel grid items-center gap-4 overflow-hidden p-5 sm:p-10 md:grid-cols-[1.1fr_0.9fr]">
             <div className="order-2 md:order-1">
@@ -79,11 +81,11 @@ function RoomForm({ mode, onBack }: { mode: Exclude<View, "home">; onBack: () =>
     }
   }
 
-  function numberField(name: keyof Pick<Settings, "capacity" | "rounds" | "seconds">, label: string, min: number, max: number, step = 1) {
+  function numberField(name: keyof Pick<Settings, "capacity" | "rounds" | "seconds" | "resultSeconds">, label: string, min: number, max: number, step = 1) {
     return (
       <label className="field">
         {label}
-        <input type="number" min={min} max={max} step={step} required value={Number.isNaN(settings[name]) ? "" : settings[name]}
+        <input type="number" min={min} max={max} step={step} required value={Number.isNaN(settings[name]) ? "" : settings[name] ?? 0}
           onChange={(event) => setSettings({ ...settings, [name]: event.currentTarget.valueAsNumber })} />
       </label>
     );
@@ -105,6 +107,8 @@ function RoomForm({ mode, onBack }: { mode: Exclude<View, "home">; onBack: () =>
             {numberField("capacity", "Player limit", 2, 10)}
             {numberField("seconds", "Draw time (sec)", 15, 600, 15)}
             {numberField("rounds", "Rounds", 1, 10)}
+            {numberField("resultSeconds", "Results timeout (sec)", 0, 60)}
+            <p className="muted self-end pb-2 text-xs">Use 0 if the host advances turns manually.</p>
           </fieldset>
         ) : (
           <label className="field">

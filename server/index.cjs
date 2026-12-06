@@ -27,22 +27,77 @@ function startTurn(room) {
   room.prompt = room.deck[room.turn % room.deck.length];
   room.strokes = [];
   room.guesses = [];
+  room.hints = {};
   room.winner = null;
+  room.rewards = null;
+  room.closeBonuses = new Map();
   room.deadline = Date.now() + room.settings.seconds * 1000;
   room.turnTimer = setTimeout(() => expireTurn(room), room.settings.seconds * 1000).unref();
+}
+
+function activePlayers(room) {
+  return room.players.filter((player) => !player.left);
+}
+
+function drawerId(room) {
+  return room.order[room.turn % room.order.length] ?? null;
+}
+
+function advanceTurn(room) {
+  clearTimeout(room.turnTimer);
+  const total = room.order.length * room.settings.rounds;
+  const active = new Set(activePlayers(room).map((player) => player.id));
+  let next = room.turn + 1;
+  while (next < total && !active.has(room.order[next % room.order.length])) next++;
+  if (active.size < 2 || next >= total) {
+    room.phase = "finished";
+    room.deadline = null;
+  } else {
+    room.turn = next;
+    startTurn(room);
+  }
 }
 
 function finishTurn(room) {
   clearTimeout(room.turnTimer);
   room.phase = "results";
-  room.deadline = null;
+  const seconds = room.settings.resultSeconds;
+  room.deadline = seconds ? Date.now() + seconds * 1000 : null;
+  if (seconds) room.turnTimer = setTimeout(() => expireTurn(room), seconds * 1000).unref();
   room.revision++;
 }
 
 function expireTurn(room) {
-  if (room.phase !== "drawing" || Date.now() < room.deadline) return;
-  finishTurn(room);
-  publish(room);
+  if (room.deadline === null || Date.now() < room.deadline) return;
+  if (room.phase === "drawing") {
+    finishTurn(room);
+    publish(room);
+  } else if (room.phase === "results") {
+    advanceTurn(room);
+    room.revision++;
+    publish(room, room.phase === "drawing" ? { kind: "reset" } : undefined);
+  }
+}
+
+function nearGuessPoints(guess, answer) {
+  if (guess.length < 2) return 0;
+  const limit = answer.length >= 8 ? 2 : 1;
+  if (Math.abs(guess.length - answer.length) > limit) return 0;
+  const distance = Array.from({ length: guess.length + 1 }, (_, i) => [i]);
+  for (let j = 0; j <= answer.length; j++) distance[0][j] = j;
+  for (let i = 1; i <= guess.length; i++) {
+    for (let j = 1; j <= answer.length; j++) {
+      distance[i][j] = Math.min(
+        distance[i - 1][j] + 1, distance[i][j - 1] + 1,
+        distance[i - 1][j - 1] + Number(guess[i - 1] !== answer[j - 1]),
+      );
+      if (i > 1 && j > 1 && guess[i - 1] === answer[j - 2] && guess[i - 2] === answer[j - 1]) {
+        distance[i][j] = Math.min(distance[i][j], distance[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  const edits = distance[guess.length][answer.length];
+  return edits <= limit ? 15 - edits * 5 : 0;
 }
 
 function send(socket, message) {
@@ -66,15 +121,15 @@ function publish(room, canvas) {
 }
 
 function snapshot(room, player) {
-  const drawerId = room.order[room.turn % room.order.length] ?? null;
+  const drawer = drawerId(room);
   return {
     code: room.code, revision: room.revision, phase: room.phase, settings: room.settings,
-    hostId: room.players[0].id, playerId: player.id,
-    players: room.players.map(({ id, nickname, avatar, team, score }) => ({ id, nickname, avatar, team, score })),
-    turn: room.turn, totalTurns: room.order.length * room.settings.rounds, drawerId,
-    prompt: room.phase !== "drawing" || drawerId === player.id ? room.prompt : null,
+    hostId: activePlayers(room)[0]?.id ?? null, playerId: player.id,
+    players: room.players.map(({ id, nickname, avatar, team, score, left }) => ({ id, nickname, avatar, team, score, left })),
+    turn: room.turn, totalTurns: room.order.length * room.settings.rounds, drawerId: drawer,
+    prompt: room.phase !== "drawing" || drawer === player.id ? room.prompt : null,
     deadline: room.deadline, serverTime: Date.now(), strokes: room.strokes, guesses: room.guesses,
-    winner: room.winner,
+    winner: room.winner, rewards: room.rewards, closeGuess: room.hints[player.id] ?? null,
   };
 }
 
@@ -97,14 +152,16 @@ function createRoom(settings, profile) {
   check(Number.isInteger(settings.capacity) && settings.capacity >= 2 && settings.capacity <= 10, "Choose 2–10 players.");
   check(Number.isInteger(settings.seconds) && settings.seconds >= 15 && settings.seconds <= 600, "Choose 15–600 seconds.");
   check(Number.isInteger(settings.rounds) && settings.rounds >= 1 && settings.rounds <= 10, "Choose 1–10 rounds.");
+  const resultSeconds = settings.resultSeconds ?? 0;
+  check(Number.isInteger(resultSeconds) && resultSeconds >= 0 && resultSeconds <= 60, "Choose a results timeout from 0–60 seconds.");
   let code;
   do {
     code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
   } while (rooms.has(code));
   const room = {
-    code, settings: { domain: settings.domain, capacity: settings.capacity, seconds: settings.seconds, rounds: settings.rounds },
+    code, settings: { domain: settings.domain, capacity: settings.capacity, seconds: settings.seconds, rounds: settings.rounds, resultSeconds },
     players: [], phase: "lobby", order: [], turn: 0, deadline: null, prompt: null,
-    strokes: [], guesses: [], winner: null, revision: 0, lastSeen: Date.now(), listeners: new Map(),
+    strokes: [], guesses: [], hints: {}, winner: null, rewards: null, revision: 0, lastSeen: Date.now(), listeners: new Map(),
   };
   const player = addPlayer(room, profile);
   rooms.set(code, room);
@@ -112,7 +169,7 @@ function createRoom(settings, profile) {
 }
 
 function applyAction(room, player, data) {
-  const host = room.players[0] === player;
+  const host = activePlayers(room)[0] === player;
   const drawer = room.players.find((member) => member.id === room.order[room.turn % room.order.length]);
   if (data.action === "sync") return;
   if (data.action === "team") {
@@ -134,11 +191,7 @@ function applyAction(room, player, data) {
     startTurn(room);
   } else if (data.action === "next") {
     check(host && room.phase === "results" && data.turn === room.turn, "Only the host can advance the current result.");
-    if (room.turn + 1 === room.order.length * room.settings.rounds) room.phase = "finished";
-    else {
-      room.turn++;
-      startTurn(room);
-    }
+    advanceTurn(room);
   } else {
     check(room.phase === "drawing" && data.turn === room.turn, "That turn has ended.");
     if (["stroke", "undo", "clear"].includes(data.action)) {
@@ -155,13 +208,30 @@ function applyAction(room, player, data) {
       check(drawer !== player, "Only players who are guessing can submit an answer.");
       const guess = typeof data.guess === "string" ? data.guess.trim() : "";
       check(guess.length > 0 && guess.length <= 80, "Enter a guess of 1–80 characters.");
-      if (normalize(guess) === normalize(room.prompt)) {
-        player.score += 100;
-        drawer.score += 50;
+      const answer = normalize(room.prompt);
+      const attempt = normalize(guess);
+      room.hints[player.id] = null;
+      if (attempt === answer) {
+        const fraction = Math.min(1, Math.max(0, (room.deadline - Date.now()) / (room.settings.seconds * 1000)));
+        const guesser = 40 + Math.floor(fraction * 40);
+        const artist = Math.floor(guesser / 2);
+        player.score += guesser;
+        drawer.score += artist;
         room.winner = player.id;
+        room.rewards = { guesser, drawer: artist };
         return finishTurn(room);
       } else {
-        room.guesses.push({ playerId: player.id, text: guess });
+        const nearPoints = nearGuessPoints(attempt, answer);
+        if (nearPoints) {
+          const previous = room.closeBonuses.get(player.id) ?? 0;
+          const earned = Math.max(0, nearPoints - previous);
+          if (earned) {
+            player.score += earned;
+            room.closeBonuses.set(player.id, nearPoints);
+          }
+          room.hints[player.id] = earned ? `Close guess! +${earned} points` : "Close guess!";
+        }
+        room.guesses.push({ id: room.revision + 1, playerId: player.id, text: guess });
         if (room.guesses.length > 20) room.guesses.shift();
       }
     } else throw new Error("Unknown action.");
@@ -181,23 +251,26 @@ function dispatch(data, live = false) {
     publish(room);
     return { token: player.token, room: snapshot(room, player) };
   }
-  const player = room.players.find((member) => member.token === data.token);
+  const player = room.players.find((member) => !member.left && member.token === data.token);
   check(player, "Your room session has expired. Join again.");
   room.lastSeen = Date.now();
   expireTurn(room);
   if (data.action === "leave") {
-    check(room.phase === "lobby" || room.phase === "finished", "This match is still in progress.");
-    if (room.phase === "finished") return {};
-    room.players = room.players.filter((member) => member !== player);
-    if (!room.players.length) rooms.delete(room.code);
+    if (room.phase === "lobby") room.players = room.players.filter((member) => member !== player);
+    else player.left = true;
+
+    const shouldAdvance = room.phase === "drawing" &&
+      (drawerId(room) === player.id || activePlayers(room).length < 2);
+    if (shouldAdvance || (room.phase === "results" && activePlayers(room).length < 2)) advanceTurn(room);
+    if (!activePlayers(room).length) rooms.delete(room.code);
     room.revision++;
     for (const [socket, member] of room.listeners) {
       if (member === player) {
         room.listeners.delete(socket);
-        socket.close(4001, "Player left the room");
+        socket.close(1000, "Player left the room");
       }
     }
-    publish(room);
+    publish(room, shouldAdvance && room.phase === "drawing" ? { kind: "reset" } : undefined);
     return {};
   }
   if (data.action === "sync" && data.since === room.revision) return {};
@@ -254,7 +327,7 @@ sockets.on("connection", (socket) => {
       message = JSON.parse(raw.toString());
       if (message?.type === "subscribe" && !player) {
         room = rooms.get(message.code);
-        player = room?.players.find((member) => member.token === message.token);
+        player = room?.players.find((member) => !member.left && member.token === message.token);
         if (!player) {
           send(socket, { type: "session-ended", error: "Your room session has expired. Join again." });
           socket.close(4001, "Room session expired");

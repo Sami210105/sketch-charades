@@ -1,22 +1,22 @@
 import { connectRoom, updateRoom } from "./live";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 
-export type Settings = { domain: string; capacity: number; seconds: number; rounds: number };
+export type Settings = { domain: string; capacity: number; seconds: number; rounds: number; resultSeconds?: number };
 export type Point = { x: number; y: number };
 export type Stroke = { color: string; points: Point[] };
-export type Player = { id: string; nickname: string; avatar: number; team: "A" | "B" | null; score: number };
+export type Player = { id: string; nickname: string; avatar: number; team: "A" | "B" | null; score: number; left?: boolean };
 export type Room = {
   code: string; revision: number; phase: "lobby" | "drawing" | "results" | "finished";
-  settings: Settings; hostId: string; playerId: string; players: Player[];
+  settings: Settings; hostId: string | null; playerId: string; players: Player[];
   turn: number; totalTurns: number; drawerId: string | null; prompt: string | null;
   deadline: number | null; serverTime: number; strokes: Stroke[];
-  guesses: { playerId: string; text: string }[]; winner: string | null;
+  guesses: { id: number; playerId: string; text: string }[]; winner: string | null; closeGuess?: string | null; rewards?: { guesser: number; drawer: number } | null;
 };
 type Request = { action: string; [key: string]: unknown };
 type Session = { code: string; token: string };
 type Reply = { room?: Room; token?: string; error?: string };
 
-export const defaults: Settings = { domain: "Bollywood", capacity: 8, seconds: 60, rounds: 3 };
+export const defaults: Settings = { domain: "Bollywood", capacity: 8, seconds: 60, rounds: 3, resultSeconds: 0 };
 async function request(endpoint: string, data: Request): Promise<Reply> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);

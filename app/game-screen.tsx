@@ -84,13 +84,14 @@ export default function GameScreen() {
           <View className="items-center">
             <Text className="text-[#d59457] font-bold text-xl">{room.prompt}</Text>
             <Text accessibilityLiveRegion="polite" className="text-white">
-              {winner ? `${winner.nickname} guessed it! +100 guesser · +50 drawer` : "Time’s up."}
+              {winner ? `${winner.nickname} guessed it! +${room.rewards?.guesser ?? 0} guesser · +${room.rewards?.drawer ?? 0} drawer` : "Time’s up."}
             </Text>
           </View>
         )}
         <SketchCanvas key={currentTurn} strokes={[
           ...room.strokes, ...pendingStrokes.filter((item) => item.turn === currentTurn).map((item) => item.stroke),
         ]} color={color} enabled={drawing && isDrawer && remaining > 0} onStroke={append} />
+        {drawing && room.closeGuess && <Text className="text-[#f9edbe] text-center">{room.closeGuess}</Text>}
         {!!error && <Text accessibilityLiveRegion="polite" className="text-red-300 text-center">{error}</Text>}
         {drawing && isDrawer && (
           <>
