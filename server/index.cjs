@@ -32,7 +32,7 @@ function startTurn(room) {
   room.rewards = null;
   room.closeBonuses = new Map();
   room.deadline = Date.now() + room.settings.seconds * 1000;
-  room.turnTimer = setTimeout(() => expireTurn(room), room.settings.seconds * 1000).unref();
+  scheduleDeadline(room);
 }
 
 function activePlayers(room) {
@@ -63,8 +63,15 @@ function finishTurn(room) {
   room.phase = "results";
   const seconds = room.settings.resultSeconds;
   room.deadline = seconds ? Date.now() + seconds * 1000 : null;
-  if (seconds) room.turnTimer = setTimeout(() => expireTurn(room), seconds * 1000).unref();
+  if (seconds) scheduleDeadline(room);
   room.revision++;
+}
+
+function scheduleDeadline(room) {
+  room.turnTimer = setTimeout(() => {
+    if (Date.now() < room.deadline) scheduleDeadline(room);
+    else expireTurn(room);
+  }, Math.max(1, room.deadline - Date.now())).unref();
 }
 
 function expireTurn(room) {
